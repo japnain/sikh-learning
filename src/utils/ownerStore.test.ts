@@ -6,6 +6,55 @@ import { registerPersonalStore } from './ownerStore'
 
 afterEach(() => { vi.restoreAllMocks(); resetPersonalStorageOwnerForTests(); localStorage.clear() })
 
+test('a password-return tab can update equivalent reordered persisted JSON without freezing the account', () => {
+  const key = 'sikh-reading-progress'
+  const store = create<{ progress: Record<string, number[]> }>()(persist(() => ({ progress: {} }), {
+    name: key, storage: createJSONStorage(getActivePersonalStorage),
+  }))
+  registerPersonalStore(store)
+  const target = getPersonalStorageForOwner('reordered-account')
+  // Backups and cloud restores serialize version before state; Zustand writes
+  // state before version. Neither ordering is an unsaved user edit.
+  const before = JSON.stringify({ version: 0, state: { progress: { bani: [1] } } })
+  target.setItem(key, before)
+  selectPersonalStorageOwner('reordered-account')
+  const next = JSON.stringify({ version: 0, state: { progress: { bani: [1, 2] } } })
+  target.setItem(key, next)
+  window.dispatchEvent(new StorageEvent('storage', {
+    key: 'naamras-owner-v1:reordered-account:sikh-reading-progress', oldValue: before, newValue: next,
+  }))
+  expect(hasPersonalStorageRecovery()).toBe(false)
+  expect(store.getState().progress.bani).toEqual([1, 2])
+  // Returning to the account must not resurrect an obsolete session snapshot.
+  selectPersonalStorageOwner('another-account')
+  selectPersonalStorageOwner('reordered-account')
+  expect(store.getState().progress.bani).toEqual([1, 2])
+  expect(hasPersonalStorageRecovery()).toBe(false)
+})
+
+test('JSON field-order tolerance still protects genuinely unsaved array changes', () => {
+  const key = 'sikh-reading-progress'
+  const store = create<{ progress: Record<string, number[]> }>()(persist(() => ({ progress: {} }), {
+    name: key, storage: createJSONStorage(getActivePersonalStorage),
+  }))
+  registerPersonalStore(store)
+  selectPersonalStorageOwner('array-conflict')
+  store.setState({ progress: { bani: [1, 2] } })
+  const target = getPersonalStorageForOwner('array-conflict')
+  const before = target.getItem(key)
+  const failedWrite = vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new DOMException('Full', 'QuotaExceededError') })
+  expect(() => store.setState({ progress: { bani: [2, 1] } })).toThrow()
+  failedWrite.mockRestore()
+  const next = JSON.stringify({ version: 0, state: { progress: { bani: [1, 2, 3] } } })
+  target.setItem(key, next)
+  window.dispatchEvent(new StorageEvent('storage', {
+    key: 'naamras-owner-v1:array-conflict:sikh-reading-progress', oldValue: before, newValue: next,
+  }))
+  expect(hasPersonalStorageRecovery()).toBe(true)
+  expect(store.getState().progress.bani).toEqual([2, 1])
+  expect(target.getItem(key)).toBe(next)
+})
+
 test('an unreadable incoming partition clears outgoing memory without migrating or overwriting its bytes', () => {
   const key = 'sikh-theme'
   const migrate = vi.fn(() => ({ value: 'migrated' }))

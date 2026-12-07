@@ -27,6 +27,7 @@ import { useSundarGutkaLengthStore } from '../store/sundarGutkaLength'
 import { useThemeStore } from '../store/theme'
 import { useVocabStore } from '../store/vocab'
 import { limitLocalStorageToCurrentSize } from '../test/storageQuota'
+import { hasPersonalStorageRecovery, markPersonalStorageRecovery, resetPersonalStorageOwnerForTests } from '../utils/ownerStorage'
 
 function renderHome() {
   const view = render(<MemoryRouter><Home /></MemoryRouter>)
@@ -112,6 +113,7 @@ function buildReadyHukamnama(): ReturnType<typeof hukamnamaHook.useHukamnama> {
 afterEach(() => {
   // Unmount while the paired animation-frame timer mocks are still installed.
   cleanup()
+  resetPersonalStorageOwnerForTests()
   vi.useRealTimers()
   vi.restoreAllMocks()
   document.documentElement.classList.remove('dark')
@@ -190,6 +192,33 @@ function startPractice(optionId: string, verseId?: number) {
     useNitnemPracticeStore.getState().updatePath(`/study?${params}`)
   }
 }
+
+test('Home remains readable across a new day while account recovery protects saved data', () => {
+  useNitemStore.setState({ completedDate: '2026-04-01', completedIds: ['japji-sahib'] })
+  const saved = localStorage.getItem('sikh-nitnem')
+  const history = localStorage.getItem('naamras-nitnem-history')
+  markPersonalStorageRecovery()
+  expect(() => renderHome()).not.toThrow()
+  expect(screen.getByTestId('page-home')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Manage saved data' })).toHaveAttribute('href', '/more')
+  expect(localStorage.getItem('sikh-nitnem')).toBe(saved)
+  expect(localStorage.getItem('naamras-nitnem-history')).toBe(history)
+  expect(hasPersonalStorageRecovery()).toBe(true)
+})
+
+test('Home remains readable if the daily Nitnem rollover runs out of storage', () => {
+  useNitemStore.setState({ completedDate: '2026-04-01', completedIds: ['japji-sahib'] })
+  const saved = localStorage.getItem('sikh-nitnem')
+  const history = useNitnemHistoryStore.getState().events
+  const fail = vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new DOMException('Full', 'QuotaExceededError') })
+  try {
+    expect(() => renderHome()).not.toThrow()
+    expect(screen.getByTestId('page-home')).toBeInTheDocument()
+    expect(localStorage.getItem('sikh-nitnem')).toBe(saved)
+    expect(useNitemStore.getState().completedDate).toBe('2026-04-01')
+    expect(useNitnemHistoryStore.getState().events).toEqual(history)
+  } finally { fail.mockRestore() }
+})
 
 function historyEvent(date: string, completed = true): NitnemCompletionEvent {
   return {

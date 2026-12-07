@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
-import { getActivePersonalStorage, getPersonalStorage } from '../utils/ownerStorage'
+import { getActivePersonalStorage, getPersonalStorage, hasPersonalStorageRecovery, withoutPersonalStorageWrites } from '../utils/ownerStorage'
 import { registerPersonalStore } from '../utils/ownerStore'
 import { BANIS, READ_EXACT_BANIS, type Bani } from '../data/banis'
 import { BANI_SCRIPT_NAMES } from '../content/baniScriptNames'
@@ -608,10 +608,23 @@ export const useNitemStore = create<NitemState>()(
       },
 
       resetIfNewDay: () => {
+        // Opening Home is a read operation. Recovery freezes must keep saved
+        // bytes intact without letting this housekeeping effect crash the app.
+        if (hasPersonalStorageRecovery()) return
         const s = get()
-        useNitnemHistoryStore.getState().importLegacy(s.completedDate, normalizePersistedNitnemIds(s.completedIds, false))
-        if (s.completedDate !== todayStr()) {
-          set({ completedDate: todayStr(), completedIds: getNitnemCompletedIds(useNitnemHistoryStore.getState().events, todayStr()) })
+        const history = useNitnemHistoryStore.getState()
+        try {
+          history.importLegacy(s.completedDate, normalizePersistedNitnemIds(s.completedIds, false))
+          if (s.completedDate !== todayStr()) {
+            set({ completedDate: todayStr(), completedIds: getNitnemCompletedIds(useNitnemHistoryStore.getState().events, todayStr()) })
+          }
+        } catch {
+          // Persist mutates memory before writing. Retain yesterday's state if
+          // storage fails; Home already filters completions by the current day.
+          withoutPersonalStorageWrites(() => {
+            set({ completedDate: s.completedDate, completedIds: s.completedIds })
+            useNitnemHistoryStore.setState({ events: history.events })
+          })
         }
       },
     }),

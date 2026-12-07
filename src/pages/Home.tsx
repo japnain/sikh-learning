@@ -1,6 +1,6 @@
 import '../styles/home.css'
-import { getPersonalStorage, getPersonalStorageGeneration } from '../utils/ownerStorage'
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { getPersonalStorage, getPersonalStorageGeneration, hasPersonalStorageRecovery, onPersonalOwnerRecovery } from '../utils/ownerStorage'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { IconArrowRight, IconMoon, IconSun } from '../components/icons'
 import { useHukamnama } from '../hooks/useHukamnama'
@@ -301,6 +301,12 @@ const FOLIO_COPY = {
 
 export default function Home() {
   const locale = useLocaleStore(s => s.locale)
+  const recoveryRequired = useSyncExternalStore(onPersonalOwnerRecovery, hasPersonalStorageRecovery, () => false)
+  const recoveryCopy = {
+    en: { body: 'Your saved data needs attention. You can keep reading; saving and cloud backup are paused.', action: 'Manage saved data' },
+    pa: { body: 'ਤੁਹਾਡੇ ਸੰਭਾਲੇ ਡਾਟੇ ਨੂੰ ਧਿਆਨ ਦੀ ਲੋੜ ਹੈ। ਪੜ੍ਹਨਾ ਜਾਰੀ ਰੱਖ ਸਕਦੇ ਹੋ; ਸੰਭਾਲਣਾ ਅਤੇ ਕਲਾਉਡ ਬੈਕਅੱਪ ਰੁਕੇ ਹੋਏ ਹਨ।', action: 'ਸੰਭਾਲਿਆ ਡਾਟਾ ਸੰਭਾਲੋ' },
+    hi: { body: 'आपके सहेजे डेटा पर ध्यान देने की ज़रूरत है। पढ़ना जारी रख सकते हैं; सहेजना और क्लाउड बैकअप रुके हुए हैं।', action: 'सहेजा डेटा प्रबंधित करें' },
+  }[locale]
   const scriptMode = useLanguageStore(s => s.scriptMode)
   const showTransliteration = useLanguageStore(s => s.showTransliteration)
   const meaningLanguage = useLanguageStore(s => s.meaningLanguage)
@@ -493,6 +499,10 @@ export default function Home() {
 
   return (
     <div className="home-stack page-shell home-experience" data-artwork-id={asset.id} data-testid="page-home" data-page="home" data-ai-surface="home" data-ai-state="ready">
+      {recoveryRequired ? <div role="status" className="section-shell p-4 text-sm">
+        <p>{recoveryCopy.body}</p>
+        <Link to="/more" className="mt-2 inline-block underline">{recoveryCopy.action}</Link>
+      </div> : null}
       <section ref={arrivalRef} className="home-arrival" style={artworkComposition.arrivalStyle} aria-labelledby="home-hukamnama-title" data-testid="home-hero" data-pinnable={pinnableArrival ? 'true' : undefined} data-gallery-art={asset.id !== 'eclipse' ? 'true' : undefined} data-artwork-orientation={artworkComposition.orientation} data-ai-surface="daily-reading-room">
         <header className="home-masthead" data-testid="home-brand-header">
           <h1 id="home-title" className="home-wordmark">Naam<span>Ras</span><i aria-hidden="true" /></h1>
